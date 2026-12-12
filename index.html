@@ -157,6 +157,7 @@ input[type=color]{width:36px;height:28px;padding:0;border:1px solid var(--line);
         <button class="btn" id="addText">Text</button>
         <button class="btn" id="addRect">Rechteck</button>
         <button class="btn" id="addBanner">Banner</button>
+        <button class="btn" id="addPFont">Pack-Schrift</button>
       </div>
       <p class="sub">Bilder lassen sich auch per Drag and Drop oder Strg+V einfügen.</p>
     </div>
@@ -170,7 +171,7 @@ input[type=color]{width:36px;height:28px;padding:0;border:1px solid var(--line);
     <div class="sec" id="libSec">
       <h3>Bibliothek</h3>
       <div class="grid2">
-        <select id="libSrc" aria-label="Quelle"><option value="pack">Unser Pack</option><option value="wynn">Wynncraft</option><option value="frames">Tooltip-Rahmen</option></select>
+        <select id="libSrc" aria-label="Quelle"><option value="pack">Unser Pack</option><option value="wn">Wynncraft-Items</option><option value="wynn">Wynncraft-Stats</option><option value="frames">Tooltip-Rahmen</option></select>
         <select id="libCat" aria-label="Kategorie"></select>
       </div>
       <input type="text" id="libQ" placeholder="Suchen, zum Beispiel sword" style="margin-top:8px" aria-label="Suche">
@@ -259,6 +260,7 @@ const mkText=(o={})=>base('text','Text',Object.assign({text:'§fNeuer Text\n§7Z
 const mkRect=(o={})=>base('rect','Rechteck',Object.assign({fillOn:true,fill:'#100010',grad:'none',fill2:'#000000',stroke:'#5000ff',strokeW:0,radius:0,w:60,h:30},o));
 const mkImage=(a,o={})=>base('image',a.name,Object.assign({asset:a.id,smooth:false,tint:'#ffffff',tintAmt:0,slice:false,sl:4,st:4,sr:4,sb:4,ss:1,w:a.w,h:a.h},o));
 const mkBanner=(o={})=>base('banner','Banner',Object.assign({text:'RARE',style:'box',color:'#e060ff',size:1,w:30,h:7},o));
+const mkPFont=(o={})=>base('pfont','Pack-Schrift',Object.assign({text:'LEGENDARY',color:'#ff8000',size:2,sp:1,shadowOn:true,w:30,h:14},o));
 const strip=l=>{const o={};for(const k in l)if(k[0]!=='_')o[k]=l[k];return o};
 
 /* ---------- Text ---------- */
@@ -341,7 +343,7 @@ function drawText(ctx,L){
 }
 
 /* ---------- Eingebaute Ressourcen ---------- */
-const RES={pack:null,frames:null,wynn:{},banner:{}};
+const RES={pack:null,frames:null,wynn:{},banner:{},pfont:null};
 async function fetchImg(path){
   const r=await fetch(path);if(!r.ok)throw new Error(path);
   const url=URL.createObjectURL(await r.blob());
@@ -351,9 +353,11 @@ async function fetchJson(path){const r=await fetch(path);if(!r.ok)throw new Erro
 async function loadBuiltins(){
   const jobs=[];
   jobs.push((async()=>{const [j,i]=await Promise.all([fetchJson('atlas-pack.json'),fetchImg('atlas-pack.png')]);RES.pack={...j,...i}})());
+  jobs.push((async()=>{const [j,i]=await Promise.all([fetchJson('atlas-wynn.json'),fetchImg('atlas-wynn.png')]);RES.wn={...j,...i}})());
   jobs.push((async()=>{const [j,i]=await Promise.all([fetchJson('frames.json'),fetchImg('frames.png')]);RES.frames={...j,...i}})());
   for(const k of ['requirement','attribute','resources','divider','socket','major'])jobs.push((async()=>{RES.wynn[k]=await fetchImg('wynn-'+k+'.png')})());
   for(const k of ['box','pill','ribbon'])jobs.push((async()=>{const r=await fetchImg('wynn-banner-'+k+'.png');const c=document.createElement('canvas');c.width=r.img.naturalWidth;c.height=r.img.naturalHeight;const x=c.getContext('2d');x.drawImage(r.img,0,0);RES.banner[k]={img:r.img,data:x.getImageData(0,0,c.width,c.height),cells:new Map()}})());
+  jobs.push((async()=>{const r=await fetchImg('filter-font.png');const c=newCanvas(r.img.naturalWidth,r.img.naturalHeight);const x=c.getContext('2d');x.drawImage(r.img,0,0);RES.pfont={img:r.img,data:x.getImageData(0,0,c.width,c.height)}})());
   await Promise.allSettled(jobs);
 }
 function newCanvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
@@ -364,7 +368,7 @@ function trimCanvas(c){
   const o=newCanvas(x1-x0+1,y1-y0+1);o.getContext('2d').drawImage(c,x0,y0,o.width,o.height,0,0,o.width,o.height);return o;
 }
 function cropImg(img,x,y,w,h,trim){const c=newCanvas(w,h);c.getContext('2d').drawImage(img,x,y,w,h,0,0,w,h);return trim?trimCanvas(c):c}
-const cropAtlas=i=>{const P=RES.pack,col=i%P.cols,row=Math.floor(i/P.cols);return cropImg(P.img,col*16,row*16,16,16,false)};
+const cropAtlas=(P,i)=>{const it=P.items[i];return cropImg(P.img,it[2],it[3],it[4],it[5],false)};
 const cropFrame=n=>{const F=RES.frames,i=F.names.indexOf(n);return cropImg(F.img,(i%F.cols)*144,Math.floor(i/F.cols)*144,144,144,false)};
 function canvasAsset(c,name){
   const a={id:'a'+Math.random().toString(36).slice(2,9),name,src:c.toDataURL('image/png'),img:c,w:c.width,h:c.height};
@@ -411,6 +415,53 @@ function drawBanner(ctx,L){
   const img=tintedSheet(lay.B,L.style,L.color);
   ctx.imageSmoothingEnabled=false;let x=0;
   for(const p of lay.parts){if(p.sw>0)ctx.drawImage(img,p.sx,p.cy*8,p.sw,7,x,0,p.sw*lay.sc,7*lay.sc);x+=p.sw*lay.sc}
+}
+
+/* ---------- Pack-Schrift (filter_font.png, 16x3 Zellen à 7x7) ---------- */
+const PF_ROWS=['ABCDEFGHIJKLMNOP','QRSTUVWXYZ+','0123456789%'];
+const pfCells=new Map();
+function pfCell(ch){
+  let v=pfCells.get(ch);if(v)return v;
+  const F=RES.pfont;let r=-1,c=-1;
+  for(let i=0;i<PF_ROWS.length;i++){const j=PF_ROWS[i].indexOf(ch);if(j>=0){r=i;c=j;break}}
+  if(r<0||!F)return null;
+  let x0=7,x1=-1;
+  for(let x=0;x<7;x++)for(let y=0;y<7;y++)if(F.data.data[((r*7+y)*112+c*7+x)*4+3]>0){x0=Math.min(x0,x);x1=Math.max(x1,x)}
+  v=x1<0?null:{sx:c*7+x0,sy:r*7,sw:x1-x0+1};
+  pfCells.set(ch,v);return v;
+}
+const pfSheets=new Map();
+function pfSheet(color,shadowOn){
+  const k=color+'|'+shadowOn;let c=pfSheets.get(k);if(c)return c;
+  const F=RES.pfont;c=newCanvas(112,21);const x=c.getContext('2d');
+  const d=new ImageData(new Uint8ClampedArray(F.data.data),112,21);
+  const m=/^#([0-9a-f]{6})$/i.exec(color),n=m?parseInt(m[1],16):0xffffff,R=n>>16&255,G=n>>8&255,B=n&255;
+  for(let i=0;i<d.data.length;i+=4){
+    if(d.data[i+3]===0)continue;
+    const dark=d.data[i]<150;
+    if(dark&&!shadowOn)continue;
+    d.data[i]=d.data[i]*R/255;d.data[i+1]=d.data[i+1]*G/255;d.data[i+2]=d.data[i+2]*B/255;
+  }
+  x.putImageData(d,0,0);
+  if(pfSheets.size>40)pfSheets.clear();pfSheets.set(k,c);return c;
+}
+function pfLayout(L){
+  if(!RES.pfont)return null;
+  const sc=Math.max(1,Math.round(L.size)||1),sp=Math.max(0,Math.round(L.sp)||0);
+  const parts=[];let x=0;
+  for(const raw of String(L.text).toUpperCase()){
+    if(raw===' '){x+=(3+sp)*sc;continue}
+    const g=pfCell(raw);if(!g)continue;
+    parts.push({g,x});x+=(g.sw+sp)*sc;
+  }
+  L.w=Math.max(1,x-sp*sc);L.h=7*sc;
+  return{parts,sc};
+}
+function drawPFont(ctx,L){
+  const lay=pfLayout(L);if(!lay)return;
+  const img=pfSheet(L.color,L.shadowOn);
+  ctx.imageSmoothingEnabled=false;
+  for(const p of lay.parts)ctx.drawImage(img,p.g.sx,p.g.sy,p.g.sw,7,p.x,0,p.g.sw*lay.sc,7*lay.sc);
 }
 
 /* ---------- Zeichnen ---------- */
@@ -468,11 +519,13 @@ function drawLayer(ctx,L){
   ctx.globalAlpha=L.opacity;ctx.globalCompositeOperation=BLEND[L.blend]||'source-over';
   if(L.type==='text')layoutText(L);
   else if(L.type==='banner')bnLayout(L);
+  else if(L.type==='pfont')pfLayout(L);
   ctx.translate(L.x+L.w/2,L.y+L.h/2);ctx.rotate(L.rot*Math.PI/180);ctx.scale(L.flipX?-1:1,L.flipY?-1:1);ctx.translate(-L.w/2,-L.h/2);
   if(L.type==='image')drawImageLayer(ctx,L);
   else if(L.type==='rect')drawRect(ctx,L);
   else if(L.type==='text')drawText(ctx,L);
   else if(L.type==='banner')drawBanner(ctx,L);
+  else if(L.type==='pfont')drawPFont(ctx,L);
   ctx.restore();
 }
 const drawAll=ctx=>{for(const L of S.layers)drawLayer(ctx,L)};
@@ -493,7 +546,7 @@ function corners(L){
 const HANDLES=[[-1,-1],[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0]];
 function handlePos(L){
   const {P,cx,cy,co,si}=corners(L);
-  const list=HANDLES.filter(([hx,hy])=>L.type!=='banner'&&!(L.type==='text'&&hy!==0)).map(([hx,hy])=>({hx,hy,...P(hx,hy)}));
+  const list=HANDLES.filter(([hx,hy])=>L.type!=='banner'&&L.type!=='pfont'&&!(L.type==='text'&&hy!==0)).map(([hx,hy])=>({hx,hy,...P(hx,hy)}));
   const top=P(0,-1),off=24;
   const rot={rot:true,x:top.x+si*off,y:top.y-co*off};
   return{list,rot,top};
@@ -688,7 +741,7 @@ async function loadProject(o){
   for(const l of o.layers){
     if(!l||typeof l!=='object')continue;
     let def;
-    if(l.type==='text')def=mkText();else if(l.type==='rect')def=mkRect();else if(l.type==='banner')def=mkBanner();
+    if(l.type==='text')def=mkText();else if(l.type==='rect')def=mkRect();else if(l.type==='banner')def=mkBanner();else if(l.type==='pfont')def=mkPFont();
     else if(l.type==='image'&&newAssets.has(String(l.asset)))def=mkImage(newAssets.get(String(l.asset)));
     else continue;
     const L=clean(l,def);
@@ -749,6 +802,7 @@ stage.addEventListener('drop',e=>{e.preventDefault();dragDepth=0;dropEl.classLis
 /* ---------- Hinzufügen / Vorlagen ---------- */
 function addLayer(L){S.layers.push(L);S.sel=L.id;commit();renderAll()}
 $('#addText').onclick=()=>{const L=mkText({x:4,y:4});layoutText(L);addLayer(L)};
+$('#addPFont').onclick=()=>{if(!RES.pfont){toast('Die Pack-Schrift konnte nicht geladen werden.');return}const L=mkPFont({x:4,y:4});pfLayout(L);addLayer(L)};
 $('#addBanner').onclick=()=>{if(!RES.banner.box){toast('Der Banner-Font konnte nicht geladen werden.');return}const L=mkBanner({x:4,y:4});bnLayout(L);addLayer(L)};
 $('#addRect').onclick=()=>addLayer(mkRect({x:Math.round(S.w/2-30),y:Math.round(S.h/2-15)}));
 function preset(name){
@@ -774,7 +828,7 @@ function preset(name){
     S.layers.push(
       mkFrameLayer('rare_background'),
       mkFrameLayer('rare_frame'),
-      mkCanvasLayer(cropAtlas(ic),'Item-Icon',{x:12,y:12,w:32,h:32}),
+      mkCanvasLayer(cropAtlas(RES.pack,ic),'Item-Icon',{x:12,y:12,w:32,h:32}),
       mkText({name:'Name',x:52,y:14,text:'§dThe Meddler',size:10}),
       b1,b2,
       mkCanvasLayer(cropImg(RES.wynn.divider.img,0,0,112,16,true),'Trennlinie 1',{x:12,y:50,w:w-24,h:5,tint:'#d58cff',tintAmt:.9}),
@@ -830,7 +884,8 @@ function fillCats(){
   const sel=$('#libCat');sel.innerHTML='';sel.hidden=LIB.src==='frames';
   const add=(v,t)=>{const o=document.createElement('option');o.value=v;o.textContent=t;sel.appendChild(o)};
   add('','Alle Kategorien');
-  if(LIB.src==='pack'&&RES.pack)RES.pack.cats.forEach((c,i)=>add(String(i),c));
+  const AT=LIB.src==='pack'?RES.pack:LIB.src==='wn'?RES.wn:null;
+  if(AT)AT.cats.forEach((c,i)=>add(String(i),c));
   if(LIB.src==='wynn')['Stats','Attribute','Material','Sonstiges'].forEach(c=>add(c,c));
   sel.value=LIB.cat;
 }
@@ -839,16 +894,16 @@ function renderLib(){
   grid.innerHTML='';more.hidden=true;
   const q=LIB.q.trim().toLowerCase();let total=0,list=[];
   const mk=(title,data)=>{const b=document.createElement('button');b.className='lib-i';b.title=title;b.setAttribute('aria-label',title);Object.assign(b.dataset,data);grid.appendChild(b);return b};
-  if(LIB.src==='pack'){
-    const P=RES.pack;if(!P){info.textContent='Die Icon-Bibliothek konnte nicht geladen werden.';return}
+  if(LIB.src==='pack'||LIB.src==='wn'){
+    const P=LIB.src==='pack'?RES.pack:RES.wn;if(!P){info.textContent='Die Icon-Bibliothek konnte nicht geladen werden.';return}
     P.items.forEach((it,i)=>{if(LIB.cat!==''&&String(it[1])!==LIB.cat)return;if(q&&!(it[0].toLowerCase().includes(q)||P.cats[it[1]].toLowerCase().includes(q)))return;list.push(i)});
     total=list.length;
     list.slice(0,LIB.limit).forEach(i=>{
-      const t=P.items[i][0],b=mk(P.cats[P.items[i][1]]+' / '+t,{pack:i}),sp=document.createElement('i');
-      sp.style.cssText=`width:32px;height:32px;background-image:url("${P.url}");background-size:${P.w*2}px ${P.h*2}px;background-position:-${(i%P.cols)*32}px -${Math.floor(i/P.cols)*32}px`;b.appendChild(sp);
+      const it=P.items[i],k=Math.min(2,32/Math.max(it[4],it[5])),b=mk(P.cats[it[1]]+' / '+it[0]+' ('+it[4]+'×'+it[5]+')',{atl:LIB.src,i}),sp=document.createElement('i');
+      sp.style.cssText=`width:${it[4]*k}px;height:${it[5]*k}px;background-image:url("${P.url}");background-size:${P.w*k}px ${P.h*k}px;background-position:-${it[2]*k}px -${it[3]*k}px`;b.appendChild(sp);
     });
     more.hidden=total<=LIB.limit;
-    info.textContent=total+' Icons aus euren Pack-Ordnern icons, items und ui. Klick fügt eins ein.';
+    info.textContent=total+(LIB.src==='pack'?' Icons aus euren Pack-Ordnern icons, items und ui.':' Item-Icons aus dem Wynncraft-Pack.')+' Klick fügt eins ein. Animierte Texturen erscheinen mit ihrem ersten Bild.';
   }else if(LIB.src==='wynn'){
     WS=WS||wynnSprites();
     WS.forEach((sp,i)=>{if(LIB.cat&&sp.cat!==LIB.cat)return;if(q&&!(sp.n.toLowerCase().includes(q)||sp.cat.toLowerCase().includes(q)))return;total++;
@@ -872,7 +927,7 @@ function addSprite(c,name){
 }
 $('#libGrid').addEventListener('click',e=>{
   const b=e.target.closest('.lib-i');if(!b)return;
-  if(b.dataset.pack!=null){const i=+b.dataset.pack;addSprite(cropAtlas(i),RES.pack.items[i][0])}
+  if(b.dataset.atl){const P=b.dataset.atl==='pack'?RES.pack:RES.wn,i=+b.dataset.i;addSprite(cropAtlas(P,i),P.items[i][0].split('/').pop())}
   else if(b.dataset.wynn!=null){const sp=WS[+b.dataset.wynn];addSprite(cropImg(RES.wynn[sp.sh].img,sp.x,sp.y,sp.w,sp.h,!!sp.trim),sp.n)}
   else if(b.dataset.frame){
     const [bg,fr]=frameNames(b.dataset.frame);
@@ -900,7 +955,7 @@ function renderList(){
     const li=document.createElement('li');
     li.dataset.id=L.id;li.draggable=true;
     li.className=(L.id===S.sel?'sel ':'')+(L.visible?'':'hidden');
-    li.innerHTML='<span class="lt">'+(L.type==='text'?'T':L.type==='rect'?'▭':L.type==='banner'?'B':'')+'</span><span class="nm">'+esc(L.name)+'</span>'
+    li.innerHTML='<span class="lt">'+(L.type==='text'?'T':L.type==='rect'?'▭':L.type==='banner'?'B':L.type==='pfont'?'P':'')+'</span><span class="nm">'+esc(L.name)+'</span>'
       +'<button class="tg '+(L.locked?'':'off')+'" data-act="lock" title="Sperren">'+(L.locked?ICON.lock:ICON.unlock)+'</button>'
       +'<button class="tg" data-act="vis" title="Sichtbarkeit">'+(L.visible?ICON.eye:ICON.eyeOff)+'</button>';
     if(L.type==='image'){const A=assets.get(L.asset);if(A)li.firstChild.style.backgroundImage='url("'+A.src+'")'}
@@ -973,6 +1028,9 @@ function renderProps(){
   }
   if(L.type==='banner'){
     h+='<div class="sec"><h3>Banner</h3><label class="fld"><span>Text (A–Z, 0–9)</span><input type="text" data-p="text" value="'+esc(L.text)+'" maxlength="40"></label><div class="grid2" style="margin-top:8px">'+sel(L,'style','Stil',[['box','Eckig'],['pill','Rund'],['ribbon','Band']])+num(L,'size','Größe ×',{min:1,step:1})+col(L,'color','Farbe',{cls:'wide'})+'</div><p class="sub">Die Buchstaben stammen aus dem Wynncraft-Font. Sie sind ausgeschnitten, der Hintergrund scheint durch.</p></div>';
+  }
+  if(L.type==='pfont'){
+    h+='<div class="sec"><h3>Pack-Schrift</h3><label class="fld"><span>Text (A–Z, 0–9, + und %)</span><input type="text" data-p="text" value="'+esc(L.text)+'" maxlength="60"></label><div class="grid2" style="margin-top:8px">'+num(L,'size','Größe ×',{min:1,step:1})+num(L,'sp','Abstand',{min:0,step:1})+col(L,'color','Farbe',{cls:'wide'})+'</div><div style="margin-top:8px">'+chk(L,'shadowOn','Schatten mit einfärben')+'</div><p class="sub">Die Schrift aus unserem Resourcepack (filter_font). Die Farbe wird wie im Spiel multipliziert. Andere Zeichen und Umlaute gibt es nicht.</p></div>';
   }
   if(L.type==='rect'){
     h+='<div class="sec"><h3>Rechteck</h3>'+chk(L,'fillOn','Füllung',true)+'<div class="grid2" style="margin-top:6px">'+col(L,'fill','Farbe',{cls:'wide'})+sel(L,'grad','Verlauf',[['none','Kein'],['v','Vertikal'],['h','Horizontal']],{rr:true,cls:'wide'})+(L.grad!=='none'?col(L,'fill2','Zweite Farbe',{cls:'wide'}):'')+'</div></div>';
